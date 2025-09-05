@@ -3,9 +3,10 @@
 #include <bootloader/defs.h>
 #include <stdbool.h>
 #include <memory.h>
+#include <stdio.h>
 
 static void state_transition(bootloader_state_t* bl, bootloader_state_id new_state);
-static bool check_error(bootloader_state_t* bl);
+static bool has_error(bootloader_state_t* bl);
 static void clear_error(bootloader_state_t* bl);
 static bool write_chunk_memory(bootloader_state_t* bl);
 static bool send_error(bootloader_state_t* bl, bootloader_error_id err);
@@ -44,7 +45,7 @@ void bootloader_init(bootloader_state_t* bl, bootloader_comm_t* comm, uint8_t* c
     bl->state = BOOTLOADER_STATE_UNINIT;
 
     bl->_setTimeoutFcn(bl, 1000);
-    if (check_error(bl)) {
+    if (has_error(bl)) {
         state_transition(bl, BOOTLOADER_STATE_FATAL);
     }
 
@@ -121,6 +122,7 @@ void bootloader_write(bootloader_state_t* bl, const uint8_t* buf, size_t len) {
         bl->last_error = BOOTLOADER_ERROR_WRITE_ERROR;
     } else {
         memcpy(&bl->chunk[bl->chunk_used], buf, len);
+        bl->chunk_used += len;
     }
 }
 
@@ -130,7 +132,7 @@ size_t bootloader_read(bootloader_state_t* bl, size_t address, uint8_t* buf, siz
         bl->state == BOOTLOADER_STATE_WAIT_CMD, 0);
     clear_error(bl);
     size_t read = bl->_readDataFcn(bl, bl->address, buf, maxlen);
-    if (!check_error(bl)) {
+    if (!has_error(bl)) {
         if (read < maxlen) {
             send_error(bl, BOOTLOADER_ERROR_READ_ERROR);
             bl->last_error = BOOTLOADER_ERROR_READ_ERROR;
@@ -159,7 +161,7 @@ void bootloader_jump(bootloader_state_t* bl, size_t address) {
 
     state_transition(bl, BOOTLOADER_STATE_DONE);
     bl->_jumpFcn(bl, address);
-    if (check_error(bl)) {
+    if (has_error(bl)) {
         state_transition(bl, BOOTLOADER_STATE_WAIT_CMD);
     }
 }
@@ -172,7 +174,7 @@ void state_transition(bootloader_state_t* bl, bootloader_state_id new_state) {
     }
 }
 
-bool check_error(bootloader_state_t* bl) {
+bool has_error(bootloader_state_t* bl) {
     if (bl->last_error != BOOTLOADER_ERROR_NONE) {
         send_error(bl, bl->last_error);
         return true;
@@ -184,12 +186,11 @@ void clear_error(bootloader_state_t* bl) {
     bl->last_error = BOOTLOADER_ERROR_NONE;
 }
 
-
 bool write_chunk_memory(bootloader_state_t* bl) {
     if (bl->need_erase) {
         state_transition(bl, BOOTLOADER_STATE_ERASE);
         bl->_eraseFcn(bl, bl->address);
-        if (check_error(bl)) {
+        if (has_error(bl)) {
             state_transition(bl, BOOTLOADER_STATE_WAIT_CMD);
             return false;
         }
@@ -202,7 +203,7 @@ bool write_chunk_memory(bootloader_state_t* bl) {
     if (written < bl->chunk_used) {
         bl->last_error = BOOTLOADER_ERROR_WRITE_ERROR;
     }
-    bool res = check_error(bl);
+    bool res = !has_error(bl);
     state_transition(bl, BOOTLOADER_STATE_WAIT_CMD);
 
     bl->chunk_used = 0;

@@ -1,6 +1,7 @@
 #include <bootloader/bootloader.h>
-#include <stdio.h>
 #include <stdlib.h>
+#include <stdio.h>
+#include "bootloader/bootloader_comm.h"
 #include "comm.h"
 #include "bootloader.h"
 
@@ -16,7 +17,7 @@ uint32_t posix_flash_crc(bootloader_state_t* bl_state, uint32_t address, size_t 
 void  posix_set_timeout(bootloader_state_t* bl_state, uint32_t timeout_ms);
 void posix_jump(bootloader_state_t* bl_state, size_t address);
 
-bootloader_state_t* create_posix_bootloader(const char* filename, uint8_t* buffer, size_t buffer_size) {
+bootloader_state_t* create_posix_bootloader(const char* filename, uint8_t* buffer, size_t buffer_size, uint8_t id) {
     static posix_bootloader_t bl;
     static bool init = false;
 
@@ -30,7 +31,11 @@ bootloader_state_t* create_posix_bootloader(const char* filename, uint8_t* buffe
         bl.bl._setTimeoutFcn = posix_set_timeout;
         bl.bl._jumpFcn = posix_jump;
 
-        bootloader_init(&bl.bl, create_posix_can_comm(), buffer, buffer_size, false);
+        bootloader_comm_t* comm = create_posix_can_comm(id);
+        if (!comm)
+            return NULL;
+
+        bootloader_init(&bl.bl, comm, buffer, buffer_size, false);
         init = true;
     }
 
